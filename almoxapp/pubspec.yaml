@@ -1,7 +1,7 @@
 name: almoxapp
 description: Almoxarifado de construtora - requisicoes de materiais para obras.
 publish_to: 'none'
-version: 1.0.0+1
+version: 2.0.0+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
+  http: ^1.2.2
   provider: ^6.1.2
   toast: ^0.3.0
   share_plus: ^10.1.4
@@ -24,8 +25,4 @@ flutter:
   uses-material-design: true
 
   assets:
-    - recursos/jsons/materiais.json
-    - recursos/jsons/obras.json
-    - recursos/jsons/requisicoes.json
-    - recursos/jsons/comentarios.json
     - recursos/imagens/logo.png

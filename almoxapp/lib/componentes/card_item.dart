@@ -2,22 +2,20 @@ import 'package:flutter/material.dart';
 
 /// Item pedido dentro de uma requisição: material, quantidade e unidade.
 class CardItem extends StatelessWidget {
-  final dynamic material;
-  final dynamic quantidade;
+  final dynamic item;
 
-  const CardItem(this.material, this.quantidade, {super.key});
+  const CardItem(this.item, {super.key});
 
   @override
   Widget build(BuildContext context) {
-    String nome = material == null ? 'Material não identificado' : material['nome'];
-    String unidade = material == null ? '' : material['unidade'];
+    dynamic material = item['material'];
 
     return ListTile(
       dense: true,
       leading: const Icon(Icons.chevron_right),
-      title: Text(nome),
+      title: Text(material['nome']),
       trailing: Text(
-        '$quantidade $unidade',
+        '${item['quantidade']} ${material['unidade']}',
         style: const TextStyle(fontWeight: FontWeight.bold),
       ),
     );

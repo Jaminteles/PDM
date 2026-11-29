@@ -6,8 +6,10 @@ import 'package:toast/toast.dart';
 
 import '../componentes/card_comentario.dart';
 import '../componentes/card_item.dart';
+import '../componentes/rodape_lista.dart';
 import '../estilo_status.dart';
 import '../gerenciador_estado.dart';
+import '../servicos.dart';
 
 /// Detalhes de uma requisição: itens pedidos, justificativa, status e
 /// comentários. Os botões que aparecem dependem de quem está logado.
@@ -20,6 +22,9 @@ class TelaDetalhes extends StatefulWidget {
 
 class _TelaDetalhesState extends State<TelaDetalhes> {
   final TextEditingController _controladorComentario = TextEditingController();
+
+  // Verdadeiro enquanto uma alteração está sendo enviada ao back-end.
+  bool _enviando = false;
 
   @override
   void initState() {
@@ -34,45 +39,73 @@ class _TelaDetalhesState extends State<TelaDetalhes> {
   }
 
   /// Monta o texto enviado pelo botão de compartilhar.
-  String _resumo(dynamic requisicao, dynamic obra) {
+  String _resumo(dynamic requisicao) {
     DateTime data = DateTime.parse(requisicao['data']);
     String texto = 'Requisição ${requisicao['numero']}\n';
-    texto = '$texto Obra: ${obra == null ? '-' : obra['nome']}\n';
+    texto = '$texto Obra: ${requisicao['obra']['nome']}\n';
     texto = '$texto Solicitante: ${requisicao['solicitante']['nome']}\n';
     texto = '$texto Data: ${DateFormat('dd/MM/yyyy HH:mm').format(data)}\n';
     texto = '$texto Status: ${rotuloStatus(requisicao['status'])}\n';
     texto = '$texto Itens:\n';
 
     for (dynamic item in requisicao['itens']) {
-      dynamic material = estadoApp.materialPorId(item['materialId']);
-      String nome = material == null ? 'Material' : material['nome'];
-      String unidade = material == null ? '' : material['unidade'];
-      texto = '$texto - $nome: ${item['quantidade']} $unidade\n';
+      dynamic material = item['material'];
+      texto = '$texto - ${material['nome']}: '
+          '${item['quantidade']} ${material['unidade']}\n';
     }
 
     return '$texto\nEnviado pelo AlmoxApp.';
   }
 
-  void _enviarComentario() {
-    String texto = _controladorComentario.text.trim();
-
-    if (texto.isEmpty) {
-      Toast.show(
-        'Escreva o comentário antes de enviar',
-        duration: Toast.lengthShort,
-        gravity: Toast.bottom,
-      );
-      return;
-    }
-
-    estadoApp.adicionarComentario(estadoApp.idRequisicao, texto);
-    _controladorComentario.clear();
-    FocusScope.of(context).unfocus();
+  void _avisar(String mensagem) {
     Toast.show(
-      'Comentário enviado',
+      mensagem,
       duration: Toast.lengthShort,
       gravity: Toast.bottom,
     );
+  }
+
+  /// Envia uma alteração ao back-end com os botões desabilitados e avisa o
+  /// resultado. Devolve verdadeiro se o serviço aceitou.
+  Future<bool> _enviar(Future<void> Function() acao, String aviso) async {
+    setState(() {
+      _enviando = true;
+    });
+
+    bool aceito = true;
+    String mensagem = aviso;
+    try {
+      await acao();
+    } on ServicoException catch (falha) {
+      aceito = false;
+      mensagem = falha.mensagem;
+    }
+
+    if (mounted) {
+      setState(() {
+        _enviando = false;
+      });
+      _avisar(mensagem);
+    }
+    return aceito;
+  }
+
+  Future<void> _enviarComentario() async {
+    String texto = _controladorComentario.text.trim();
+
+    if (texto.isEmpty) {
+      _avisar('Escreva o comentário antes de enviar');
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    bool aceito = await _enviar(
+      () => estadoApp.adicionarComentario(estadoApp.idRequisicao, texto),
+      'Comentário enviado',
+    );
+    if (aceito && mounted) {
+      _controladorComentario.clear();
+    }
   }
 
   /// Caixa de SIM/NÃO usada antes de apagar comentário e de cancelar.
@@ -104,6 +137,19 @@ class _TelaDetalhesState extends State<TelaDetalhes> {
     return resposta == true;
   }
 
+  /// Só deixa o comentário sair da tela depois que o back-end o apagou.
+  Future<bool> _apagarComentario(int id) async {
+    bool confirmado = await _confirmar('Deseja apagar este comentário?');
+
+    if (!confirmado || !mounted) {
+      return false;
+    }
+    return _enviar(
+      () => estadoApp.apagarComentario(id),
+      'Comentário apagado',
+    );
+  }
+
   Future<void> _cancelarRequisicao() async {
     bool confirmado = await _confirmar('Deseja cancelar esta requisição?');
 
@@ -111,21 +157,19 @@ class _TelaDetalhesState extends State<TelaDetalhes> {
       return;
     }
 
-    estadoApp.cancelarRequisicao(estadoApp.idRequisicao);
-    Toast.show(
+    bool aceito = await _enviar(
+      () => estadoApp.cancelarRequisicao(estadoApp.idRequisicao),
       'Requisição cancelada',
-      duration: Toast.lengthShort,
-      gravity: Toast.bottom,
     );
-    estadoApp.exibirRequisicoes();
+    if (aceito && mounted) {
+      estadoApp.exibirRequisicoes();
+    }
   }
 
   void _mudarStatus(String status) {
-    estadoApp.alterarStatus(estadoApp.idRequisicao, status);
-    Toast.show(
+    _enviar(
+      () => estadoApp.alterarStatus(estadoApp.idRequisicao, status),
       'Requisição ${rotuloStatus(status).toLowerCase()}',
-      duration: Toast.lengthShort,
-      gravity: Toast.bottom,
     );
   }
 
@@ -137,9 +181,7 @@ class _TelaDetalhesState extends State<TelaDetalhes> {
           children: [
             Expanded(
               child: ElevatedButton.icon(
-                onPressed: () {
-                  _mudarStatus('aprovada');
-                },
+                onPressed: _enviando ? null : () => _mudarStatus('aprovada'),
                 icon: const Icon(Icons.thumb_up),
                 label: const Text('Aprovar'),
               ),
@@ -147,9 +189,7 @@ class _TelaDetalhesState extends State<TelaDetalhes> {
             const SizedBox(width: 8),
             Expanded(
               child: ElevatedButton.icon(
-                onPressed: () {
-                  _mudarStatus('recusada');
-                },
+                onPressed: _enviando ? null : () => _mudarStatus('recusada'),
                 icon: const Icon(Icons.block),
                 label: const Text('Recusar'),
               ),
@@ -162,9 +202,7 @@ class _TelaDetalhesState extends State<TelaDetalhes> {
     if (status == 'aprovada') {
       return [
         ElevatedButton.icon(
-          onPressed: () {
-            _mudarStatus('entregue');
-          },
+          onPressed: _enviando ? null : () => _mudarStatus('entregue'),
           icon: const Icon(Icons.local_shipping),
           label: const Text('Marcar como entregue'),
         ),
@@ -179,7 +217,7 @@ class _TelaDetalhesState extends State<TelaDetalhes> {
     // A própria tela observa o estado global: assim ela se reconstrói sozinha
     // quando o GerenciadorEstado avisa que algo mudou.
     estadoApp = context.watch<GerenciadorEstado>();
-    dynamic requisicao = estadoApp.requisicaoPorId(estadoApp.idRequisicao);
+    dynamic requisicao = estadoApp.requisicao;
 
     if (requisicao == null) {
       return Scaffold(
@@ -193,15 +231,27 @@ class _TelaDetalhesState extends State<TelaDetalhes> {
           ),
           title: const Text('Detalhes'),
         ),
-        body: const Center(child: Text('Requisição não encontrada.')),
+        body: Center(
+          child: estadoApp.erroRequisicao == null
+              ? const CircularProgressIndicator()
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.cloud_off, color: Colors.black54),
+                    const SizedBox(height: 8),
+                    Text(estadoApp.erroRequisicao!),
+                    TextButton(
+                      onPressed: estadoApp.carregarRequisicao,
+                      child: const Text('Tentar de novo'),
+                    ),
+                  ],
+                ),
+        ),
       );
     }
 
-    dynamic obra = estadoApp.obraPorId(requisicao['obraId']);
     String status = requisicao['status'];
     DateTime data = DateTime.parse(requisicao['data']);
-    List<dynamic> comentarios =
-        estadoApp.comentariosDaRequisicao(requisicao['_id']);
     bool ehMinha = estadoApp.logado &&
         requisicao['solicitante']['email'] == estadoApp.usuario!.email;
 
@@ -220,7 +270,7 @@ class _TelaDetalhesState extends State<TelaDetalhes> {
             tooltip: 'Compartilhar',
             icon: const Icon(Icons.share),
             onPressed: () {
-              Share.share(_resumo(requisicao, obra));
+              Share.share(_resumo(requisicao));
             },
           ),
         ],
@@ -234,7 +284,7 @@ class _TelaDetalhesState extends State<TelaDetalhes> {
                 backgroundColor: corStatus(status),
                 child: Icon(iconeStatus(status), color: Colors.white),
               ),
-              title: Text(obra == null ? 'Obra não identificada' : obra['nome']),
+              title: Text(requisicao['obra']['nome']),
               subtitle: Text(
                 '${requisicao['solicitante']['nome']}\n'
                 '${DateFormat('dd/MM/yyyy HH:mm').format(data)}',
@@ -258,10 +308,7 @@ class _TelaDetalhesState extends State<TelaDetalhes> {
             child: Column(
               children: [
                 for (dynamic item in requisicao['itens'])
-                  CardItem(
-                    estadoApp.materialPorId(item['materialId']),
-                    item['quantidade'],
-                  ),
+                  CardItem(item),
               ],
             ),
           ),
@@ -280,47 +327,15 @@ class _TelaDetalhesState extends State<TelaDetalhes> {
           if (estadoApp.ehAlmoxarife) ..._botoesAlmoxarife(status),
           if (ehMinha && status == 'pendente')
             OutlinedButton.icon(
-              onPressed: _cancelarRequisicao,
+              onPressed: _enviando ? null : _cancelarRequisicao,
               icon: const Icon(Icons.delete_outline),
               label: const Text('Cancelar requisição'),
             ),
           const SizedBox(height: 12),
-          Text(
-            'Comentários (${comentarios.length})',
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          const Text(
+            'Comentários',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
           ),
-          if (comentarios.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('Nenhum comentário ainda.'),
-            ),
-          for (dynamic comentario in comentarios)
-            if (estadoApp.logado &&
-                comentario['user']['email'] == estadoApp.usuario!.email)
-              Dismissible(
-                key: ValueKey(comentario['_id']),
-                direction: DismissDirection.endToStart,
-                background: Container(
-                  alignment: Alignment.centerRight,
-                  padding: const EdgeInsets.only(right: 20),
-                  color: Colors.red,
-                  child: const Icon(Icons.delete, color: Colors.white),
-                ),
-                confirmDismiss: (direcao) {
-                  return _confirmar('Deseja apagar este comentário?');
-                },
-                onDismissed: (direcao) {
-                  estadoApp.removerComentario(comentario['_id']);
-                  Toast.show(
-                    'Comentário apagado',
-                    duration: Toast.lengthShort,
-                    gravity: Toast.bottom,
-                  );
-                },
-                child: CardComentario(comentario),
-              )
-            else
-              CardComentario(comentario),
           if (estadoApp.logado)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
@@ -338,11 +353,38 @@ class _TelaDetalhesState extends State<TelaDetalhes> {
                   IconButton(
                     tooltip: 'Enviar',
                     icon: const Icon(Icons.send),
-                    onPressed: _enviarComentario,
+                    onPressed: _enviando ? null : _enviarComentario,
                   ),
                 ],
               ),
             ),
+          // Do mais novo para o mais antigo: rolar para baixo busca os antigos.
+          for (dynamic comentario in estadoApp.comentarios.itens)
+            if (estadoApp.logado &&
+                comentario['user']['email'] == estadoApp.usuario!.email)
+              Dismissible(
+                key: ValueKey(comentario['_id']),
+                direction: DismissDirection.endToStart,
+                background: Container(
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.only(right: 20),
+                  color: Colors.red,
+                  child: const Icon(Icons.delete, color: Colors.white),
+                ),
+                confirmDismiss: (direcao) {
+                  return _apagarComentario(comentario['_id']);
+                },
+                onDismissed: (direcao) {
+                  estadoApp.removerComentario(comentario['_id']);
+                },
+                child: CardComentario(comentario),
+              )
+            else
+              CardComentario(comentario),
+          RodapeLista(
+            estadoApp.comentarios,
+            mensagemVazia: 'Nenhum comentário ainda.',
+          ),
         ],
       ),
     );

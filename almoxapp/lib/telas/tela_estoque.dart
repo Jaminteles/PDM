@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:toast/toast.dart';
 
 import '../componentes/card_material.dart';
+import '../componentes/rodape_lista.dart';
 import '../gerenciador_estado.dart';
+import '../lista_paginada.dart';
 
 /// Consulta do estoque do almoxarifado, aberta a qualquer pessoa, com filtro
 /// pelo nome do material.
@@ -15,44 +16,32 @@ class TelaEstoque extends StatefulWidget {
 }
 
 class _TelaEstoqueState extends State<TelaEstoque> {
-  bool _carregandoMateriais = false;
+  final TextEditingController _controladorFiltro = TextEditingController();
+
   bool _filtrando = false;
-  String _filtro = '';
 
   @override
   void initState() {
     super.initState();
-    ToastContext().init(context);
-    _carregarMateriais();
+    // O filtro fica guardado na lista e sobrevive à troca de telas.
+    _controladorFiltro.text = estadoApp.materiais.filtro;
+    _filtrando = estadoApp.materiais.filtro.isNotEmpty;
   }
 
-  Future<void> _carregarMateriais({bool recarregar = false}) async {
-    setState(() {
-      _carregandoMateriais = true;
-    });
-
-    await estadoApp.carregarDados(recarregar: recarregar);
-
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _carregandoMateriais = false;
-    });
+  @override
+  void dispose() {
+    _controladorFiltro.dispose();
+    super.dispose();
   }
 
-  List<dynamic> _materiaisFiltrados() {
-    List<dynamic> lista = [];
-    String procurado = _filtro.toLowerCase().trim();
-
-    for (dynamic material in estadoApp.materiais) {
-      String nome = material['nome'].toString().toLowerCase();
-      if (procurado.isEmpty || nome.contains(procurado)) {
-        lista.add(material);
-      }
+  void _alternarFiltro() {
+    setState(() {
+      _filtrando = !_filtrando;
+      _controladorFiltro.clear();
+    });
+    if (estadoApp.materiais.filtro.isNotEmpty) {
+      estadoApp.materiais.recarregar(filtro: '');
     }
-
-    return lista;
   }
 
   @override
@@ -60,7 +49,11 @@ class _TelaEstoqueState extends State<TelaEstoque> {
     // A própria tela observa o estado global: assim ela se reconstrói sozinha
     // quando o GerenciadorEstado avisa que algo mudou.
     estadoApp = context.watch<GerenciadorEstado>();
-    List<dynamic> materiais = _materiaisFiltrados();
+    ListaPaginada materiais = estadoApp.materiais;
+    Widget rodape = RodapeLista(
+      materiais,
+      mensagemVazia: 'Nenhum material encontrado.',
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -73,15 +66,15 @@ class _TelaEstoqueState extends State<TelaEstoque> {
         ),
         title: _filtrando
             ? TextField(
-                autofocus: true,
+                controller: _controladorFiltro,
+                autofocus: materiais.filtro.isEmpty,
+                textInputAction: TextInputAction.search,
                 decoration: const InputDecoration(
                   hintText: 'Nome do material...',
                   border: InputBorder.none,
                 ),
                 onSubmitted: (texto) {
-                  setState(() {
-                    _filtro = texto;
-                  });
+                  materiais.recarregar(filtro: texto.trim());
                 },
               )
             : const Text('Estoque'),
@@ -89,41 +82,34 @@ class _TelaEstoqueState extends State<TelaEstoque> {
           IconButton(
             tooltip: _filtrando ? 'Limpar filtro' : 'Filtrar',
             icon: Icon(_filtrando ? Icons.close : Icons.search),
-            onPressed: () {
-              setState(() {
-                _filtrando = !_filtrando;
-                _filtro = '';
-              });
-            },
+            onPressed: _alternarFiltro,
           ),
         ],
       ),
-      body: _carregandoMateriais
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: () async {
-                await _carregarMateriais(recarregar: true);
-              },
-              child: materiais.isEmpty
-                  ? ListView(
-                      children: const [
-                        SizedBox(height: 120),
-                        Center(child: Text('Nenhum material encontrado.')),
-                      ],
-                    )
-                  : GridView.builder(
-                      padding: const EdgeInsets.all(8),
-                      gridDelegate:
-                          const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 220,
-                        childAspectRatio: 1.2,
-                      ),
-                      itemCount: materiais.length,
-                      itemBuilder: (context, indice) {
-                        return CardMaterial(materiais[indice]);
-                      },
-                    ),
-            ),
+      body: RefreshIndicator(
+        onRefresh: materiais.recarregar,
+        child: materiais.itens.isEmpty
+            ? ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [rodape],
+              )
+            : GridView.builder(
+                key: PageStorageKey('materiais-${materiais.geracao}'),
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(8),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 220,
+                  childAspectRatio: 1.2,
+                ),
+                itemCount: materiais.itens.length + 1,
+                itemBuilder: (context, indice) {
+                  if (indice == materiais.itens.length) {
+                    return rodape;
+                  }
+                  return CardMaterial(materiais.itens[indice]);
+                },
+              ),
+      ),
     );
   }
 }

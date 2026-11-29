@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Acesso aos serviços web do back-end (HTTP sem TLS, em rede local). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
+        android:usesCleartextTraffic="true"
         android:label="almoxapp"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

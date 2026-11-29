@@ -3,7 +3,9 @@ import 'package:provider/provider.dart';
 import 'package:flutter/services.dart';
 import 'package:toast/toast.dart';
 
+import '../componentes/seletor_paginado.dart';
 import '../gerenciador_estado.dart';
+import '../servicos.dart';
 
 /// Formulário de uma nova requisição, disponível apenas para quem está logado:
 /// escolhe a obra, monta a lista de materiais e escreve a justificativa.
@@ -19,8 +21,8 @@ class _TelaNovaRequisicaoState extends State<TelaNovaRequisicao> {
   final TextEditingController _controladorJustificativa =
       TextEditingController();
 
-  int? _obraEscolhida;
-  int? _materialEscolhido;
+  dynamic _obraEscolhida;
+  dynamic _materialEscolhido;
   final List<dynamic> _itens = [];
   bool _enviando = false;
 
@@ -59,7 +61,7 @@ class _TelaNovaRequisicaoState extends State<TelaNovaRequisicao> {
     }
 
     for (dynamic item in _itens) {
-      if (item['materialId'] == _materialEscolhido) {
+      if (item['material']['_id'] == _materialEscolhido['_id']) {
         _avisar('Esse material já está na lista');
         return;
       }
@@ -67,7 +69,7 @@ class _TelaNovaRequisicaoState extends State<TelaNovaRequisicao> {
 
     setState(() {
       _itens.add({
-        'materialId': _materialEscolhido,
+        'material': _materialEscolhido,
         'quantidade': quantidade,
       });
       _materialEscolhido = null;
@@ -103,16 +105,38 @@ class _TelaNovaRequisicaoState extends State<TelaNovaRequisicao> {
       _enviando = true;
     });
 
-    await Future.delayed(const Duration(milliseconds: 600));
+    String mensagem;
+    bool aceita = false;
+    try {
+      String numero = await estadoApp.adicionarRequisicao(
+        _obraEscolhida['_id'],
+        [
+          for (dynamic item in _itens)
+            {
+              'materialId': item['material']['_id'],
+              'quantidade': item['quantidade'],
+            },
+        ],
+        justificativa,
+      );
+      aceita = true;
+      mensagem = 'Requisição $numero enviada';
+    } on ServicoException catch (falha) {
+      mensagem = falha.mensagem;
+    }
 
     if (!mounted) {
       return;
     }
-
-    String numero =
-        estadoApp.adicionarRequisicao(_obraEscolhida!, _itens, justificativa);
-    _avisar('Requisição $numero enviada');
-    estadoApp.exibirRequisicoes();
+    _avisar(mensagem);
+    if (aceita) {
+      estadoApp.exibirRequisicoes();
+    } else {
+      // Mantém o formulário preenchido para o usuário tentar de novo.
+      setState(() {
+        _enviando = false;
+      });
+    }
   }
 
   @override
@@ -140,23 +164,15 @@ class _TelaNovaRequisicaoState extends State<TelaNovaRequisicao> {
                   'Obra',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
-                DropdownButton<int>(
-                  value: _obraEscolhida,
-                  isExpanded: true,
-                  hint: const Text('Escolha a obra'),
-                  items: [
-                    for (dynamic obra in estadoApp.obras)
-                      DropdownMenuItem<int>(
-                        value: obra['_id'],
-                        child: Text(
-                          obra['nome'],
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (valor) {
+                const SizedBox(height: 8),
+                SeletorPaginado(
+                  rotulo: 'Escolha a obra',
+                  escolhido: _obraEscolhida,
+                  buscar: ServicoObras.listar,
+                  descrever: (obra) => obra['nome'],
+                  aoEscolher: (obra) {
                     setState(() {
-                      _obraEscolhida = valor;
+                      _obraEscolhida = obra;
                     });
                   },
                 ),
@@ -166,23 +182,15 @@ class _TelaNovaRequisicaoState extends State<TelaNovaRequisicao> {
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
                 const SizedBox(height: 8),
-                DropdownButton<int>(
-                  value: _materialEscolhido,
-                  isExpanded: true,
-                  hint: const Text('Escolha o material'),
-                  items: [
-                    for (dynamic material in estadoApp.materiais)
-                      DropdownMenuItem<int>(
-                        value: material['_id'],
-                        child: Text(
-                          '${material['nome']} (${material['unidade']})',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (valor) {
+                SeletorPaginado(
+                  rotulo: 'Escolha o material',
+                  escolhido: _materialEscolhido,
+                  buscar: ServicoMateriais.listar,
+                  descrever: (material) =>
+                      '${material['nome']} (${material['unidade']})',
+                  aoEscolher: (material) {
                     setState(() {
-                      _materialEscolhido = valor;
+                      _materialEscolhido = material;
                     });
                   },
                 ),
@@ -219,14 +227,10 @@ class _TelaNovaRequisicaoState extends State<TelaNovaRequisicao> {
                     child: ListTile(
                       dense: true,
                       leading: const Icon(Icons.inventory_2),
-                      title: Text(
-                        estadoApp.materialPorId(
-                          _itens[indice]['materialId'],
-                        )['nome'],
-                      ),
+                      title: Text(_itens[indice]['material']['nome']),
                       subtitle: Text(
                         'Quantidade: ${_itens[indice]['quantidade']} '
-                        '${estadoApp.materialPorId(_itens[indice]['materialId'])['unidade']}',
+                        '${_itens[indice]['material']['unidade']}',
                       ),
                       trailing: IconButton(
                         icon: const Icon(Icons.delete_outline),

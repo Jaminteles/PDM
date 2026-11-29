@@ -4,7 +4,10 @@ import 'package:toast/toast.dart';
 
 import '../autenticador.dart';
 import '../componentes/card_requisicao.dart';
+import '../componentes/rodape_lista.dart';
 import '../gerenciador_estado.dart';
+import '../lista_paginada.dart';
+import '../servicos.dart';
 import '../usuario.dart';
 
 /// Tela inicial: lista das requisições de material, com filtro por número ou
@@ -17,52 +20,34 @@ class TelaRequisicoes extends StatefulWidget {
 }
 
 class _TelaRequisicoesState extends State<TelaRequisicoes> {
-  bool _carregandoRequisicoes = false;
+  final TextEditingController _controladorFiltro = TextEditingController();
+
+  bool _entrando = false;
   bool _filtrando = false;
-  String _filtro = '';
 
   @override
   void initState() {
     super.initState();
     ToastContext().init(context);
-    _carregarRequisicoes();
+    // O filtro fica guardado na lista e sobrevive à troca de telas.
+    _controladorFiltro.text = estadoApp.requisicoes.filtro;
+    _filtrando = estadoApp.requisicoes.filtro.isNotEmpty;
   }
 
-  Future<void> _carregarRequisicoes({bool recarregar = false}) async {
-    setState(() {
-      _carregandoRequisicoes = true;
-    });
-
-    await estadoApp.carregarDados(recarregar: recarregar);
-
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _carregandoRequisicoes = false;
-    });
+  @override
+  void dispose() {
+    _controladorFiltro.dispose();
+    super.dispose();
   }
 
-  /// Aplica o filtro digitado na AppBar sobre o número e o nome da obra.
-  List<dynamic> _requisicoesFiltradas() {
-    List<dynamic> lista = [];
-    String procurado = _filtro.toLowerCase().trim();
-
-    for (dynamic requisicao in estadoApp.requisicoes) {
-      dynamic obra = estadoApp.obraPorId(requisicao['obraId']);
-      String numero = requisicao['numero'].toString().toLowerCase();
-      String nomeObra =
-          obra == null ? '' : obra['nome'].toString().toLowerCase();
-
-      if (procurado.isEmpty ||
-          numero.contains(procurado) ||
-          nomeObra.contains(procurado)) {
-        lista.add(requisicao);
-      }
+  void _alternarFiltro() {
+    setState(() {
+      _filtrando = !_filtrando;
+      _controladorFiltro.clear();
+    });
+    if (estadoApp.requisicoes.filtro.isNotEmpty) {
+      estadoApp.requisicoes.recarregar(filtro: '');
     }
-
-    lista.sort((a, b) => b['data'].compareTo(a['data']));
-    return lista;
   }
 
   /// Pergunta o perfil e pede o usuário fixo ao Autenticador.
@@ -112,31 +97,32 @@ class _TelaRequisicoesState extends State<TelaRequisicoes> {
 
   Future<void> _entrar(String perfil) async {
     setState(() {
-      _carregandoRequisicoes = true;
+      _entrando = true;
     });
 
-    Usuario usuario = await Autenticador.login(perfil);
+    String mensagem;
+    try {
+      Usuario usuario = await Autenticador.login(perfil);
+      estadoApp.login(usuario);
+      mensagem = 'Bem-vindo(a), ${usuario.nome}';
+    } on ServicoException catch (falha) {
+      mensagem = falha.mensagem;
+    }
 
     if (!mounted) {
       return;
     }
     setState(() {
-      _carregandoRequisicoes = false;
+      _entrando = false;
     });
-    estadoApp.login(usuario);
     Toast.show(
-      'Bem-vindo(a), ${usuario.nome}',
+      mensagem,
       duration: Toast.lengthLong,
       gravity: Toast.bottom,
     );
   }
 
-  Future<void> _sair() async {
-    await Autenticador.logout();
-
-    if (!mounted) {
-      return;
-    }
+  void _sair() {
     estadoApp.logout();
     Toast.show(
       'Você saiu do aplicativo',
@@ -150,22 +136,22 @@ class _TelaRequisicoesState extends State<TelaRequisicoes> {
     // A própria tela observa o estado global: assim ela se reconstrói sozinha
     // quando o GerenciadorEstado avisa que algo mudou.
     estadoApp = context.watch<GerenciadorEstado>();
-    List<dynamic> requisicoes = _requisicoesFiltradas();
+    ListaPaginada requisicoes = estadoApp.requisicoes;
 
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         title: _filtrando
             ? TextField(
-                autofocus: true,
+                controller: _controladorFiltro,
+                autofocus: requisicoes.filtro.isEmpty,
+                textInputAction: TextInputAction.search,
                 decoration: const InputDecoration(
                   hintText: 'Número ou obra...',
                   border: InputBorder.none,
                 ),
                 onSubmitted: (texto) {
-                  setState(() {
-                    _filtro = texto;
-                  });
+                  requisicoes.recarregar(filtro: texto.trim());
                 },
               )
             : const Text('Requisições'),
@@ -173,12 +159,7 @@ class _TelaRequisicoesState extends State<TelaRequisicoes> {
           IconButton(
             tooltip: _filtrando ? 'Limpar filtro' : 'Filtrar',
             icon: Icon(_filtrando ? Icons.close : Icons.search),
-            onPressed: () {
-              setState(() {
-                _filtrando = !_filtrando;
-                _filtro = '';
-              });
-            },
+            onPressed: _alternarFiltro,
           ),
           IconButton(
             tooltip: 'Estoque',
@@ -200,29 +181,26 @@ class _TelaRequisicoesState extends State<TelaRequisicoes> {
           ),
         ],
       ),
-      body: _carregandoRequisicoes
+      body: _entrando
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
-              onRefresh: () async {
-                await _carregarRequisicoes(recarregar: true);
-              },
-              child: requisicoes.isEmpty
-                  ? ListView(
-                      children: const [
-                        SizedBox(height: 120),
-                        Center(child: Text('Nenhuma requisição encontrada.')),
-                      ],
-                    )
-                  : ListView.builder(
-                      itemCount: requisicoes.length,
-                      itemBuilder: (context, indice) {
-                        dynamic requisicao = requisicoes[indice];
-                        return CardRequisicao(
-                          requisicao,
-                          estadoApp.obraPorId(requisicao['obraId']),
-                        );
-                      },
-                    ),
+              onRefresh: requisicoes.recarregar,
+              child: ListView.builder(
+                // A chave guarda a rolagem ao ir e voltar dos detalhes.
+                key: PageStorageKey('requisicoes-${requisicoes.geracao}'),
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.only(bottom: 72),
+                itemCount: requisicoes.itens.length + 1,
+                itemBuilder: (context, indice) {
+                  if (indice == requisicoes.itens.length) {
+                    return RodapeLista(
+                      requisicoes,
+                      mensagemVazia: 'Nenhuma requisição encontrada.',
+                    );
+                  }
+                  return CardRequisicao(requisicoes.itens[indice]);
+                },
+              ),
             ),
       floatingActionButton: estadoApp.logado
           ? FloatingActionButton.extended(

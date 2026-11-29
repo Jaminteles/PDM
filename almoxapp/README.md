@@ -18,11 +18,28 @@ justificativa, a lista de materiais com as quantidades e um dos quatro status:
 | Recusada | Negada pelo almoxarife |
 | Entregue | Material já retirado/entregue |
 
-O aplicativo é **apenas front-end**: não existe servidor. Os dados iniciais são
-lidos de arquivos JSON em `recursos/jsons/` e todas as alterações feitas durante
-o uso (novas requisições, comentários, mudanças de status) ficam guardadas em
-memória, no `GerenciadorEstado`. Ao fechar o aplicativo, tudo volta ao estado
-original dos arquivos.
+Este é o **front-end**. Na Avaliação I os dados vinham de arquivos JSON dentro do
+aplicativo; na Avaliação II esses arquivos foram removidos e tudo vem dos
+serviços web em containers Docker da pasta [`backend/`](../backend/README.md).
+Novas requisições, comentários e mudanças de status são gravados no banco de
+dados e continuam lá depois de fechar o aplicativo.
+
+## Lazy-loading
+
+Nenhuma lista é trazida inteira. O aplicativo pede 10 registros por vez e só
+busca os próximos quando a rolagem chega ao fim do que já foi carregado. Isso
+vale para as requisições, o estoque, os comentários e as listas de escolha de
+obra e de material.
+
+- `lista_paginada.dart` guarda o que já foi carregado e, em `carregarMais()`, pede
+  ao serviço os registros depois do último id conhecido (`ultimo_id`).
+- `componentes/rodape_lista.dart` é o último elemento de cada lista. Como
+  `ListView` e `GridView.builder` só constroem o que está perto de aparecer, a
+  construção do rodapé é o sinal para buscar a próxima página. Ele também mostra
+  o indicador de progresso, o erro com o botão "Tentar de novo" e o fim da lista.
+
+Os filtros são feitos pelo back-end, portanto alcançam também os registros que
+ainda não foram carregados.
 
 ## Telas
 
@@ -61,18 +78,24 @@ Dicas para testar:
 
 - **Cancelar a própria requisição**: entre como Ana Ribeiro e abra a
   REQ-2026-003 (pendente e dela).
-- **Apagar o próprio comentário**: os comentários de Ana Ribeiro estão nas
-  requisições 1, 3 e 7; os de Marcos Andrade, nas requisições 1, 2, 4 e 8.
-  Arraste o comentário da direita para a esquerda.
+- **Apagar o próprio comentário**: entre como Ana Ribeiro ou Marcos Andrade e
+  abra a REQ-2026-060. Arraste o comentário da direita para a esquerda.
 - **Aprovar/recusar**: entre como Marcos Andrade e abra qualquer requisição
-  pendente (REQ-2026-003, REQ-2026-005 ou REQ-2026-008).
+  pendente (a REQ-2026-060, por exemplo).
+- **Lazy-loading dos comentários**: a REQ-2026-060 tem 25 comentários.
 
 ## Como executar
 
 Pré-requisito: Flutter instalado (`flutter doctor` sem erros) e um emulador
 Android aberto (ou um aparelho conectado com a depuração USB ligada).
 
-Dentro da pasta `almoxapp/`:
+Suba antes o back-end, dentro da pasta `backend/`:
+
+```bash
+docker compose up -d --build --wait
+```
+
+Depois, dentro da pasta `almoxapp/`:
 
 ```bash
 flutter pub get
@@ -82,10 +105,22 @@ flutter pub get
 flutter run
 ```
 
+O endereço padrão do servidor é `10.0.2.2`, que é como o emulador do Android
+enxerga o computador. Em um aparelho físico, na mesma rede do computador,
+informe o IP dele:
+
+```bash
+flutter run --dart-define=SERVIDOR=192.168.0.10
+```
+
 Para conferir se não há erros ou avisos de análise:
 
 ```bash
 flutter analyze
+```
+
+```bash
+flutter test
 ```
 
 > **Atenção:** mantenha o projeto em um caminho **sem acentos e sem espaços
@@ -104,7 +139,9 @@ almoxapp/
 ├── lib/
 │   ├── main.dart                  # ChangeNotifierProvider + TelaPrincipal
 │   ├── gerenciador_estado.dart    # EmExibicao, GerenciadorEstado, estadoApp
-│   ├── autenticador.dart          # login/logout simulados
+│   ├── servicos.dart              # chamadas HTTP aos serviços web
+│   ├── lista_paginada.dart        # lazy-loading
+│   ├── autenticador.dart          # login simulado (serviço de usuários)
 │   ├── usuario.dart               # dados do usuário logado
 │   ├── estilo_status.dart         # rótulo, cor e ícone de cada status
 │   ├── telas/
@@ -116,19 +153,18 @@ almoxapp/
 │       ├── card_requisicao.dart
 │       ├── card_material.dart
 │       ├── card_item.dart
-│       └── card_comentario.dart
-└── recursos/
-    ├── jsons/
-    │   ├── materiais.json         # 15 materiais (nome, unidade, saldo)
-    │   ├── obras.json             # 3 obras
-    │   ├── requisicoes.json       # 8 requisições em status variados
-    │   └── comentarios.json       # 10 comentários
-    └── imagens/
-        └── logo.png
+│       ├── card_comentario.dart
+│       ├── rodape_lista.dart      # pede a próxima página
+│       └── seletor_paginado.dart  # escolha de obra e de material
+├── recursos/
+│   └── imagens/
+│       └── logo.png
+└── test/
+    └── lista_paginada_test.dart
 ```
 
 ## Pacotes usados
 
-`provider` (estado global), `toast` (mensagens rápidas), `share_plus`
+`http` (chamadas aos serviços web), `provider` (estado global), `toast` (mensagens rápidas), `share_plus`
 (compartilhar o resumo da requisição), `intl` (datas no formato
 `dd/MM/yyyy HH:mm`) e `cupertino_icons`.

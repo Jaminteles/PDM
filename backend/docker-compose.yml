@@ -1,0 +1,92 @@
+name: almoxapp
+
+# Um serviço web = um container. O banco de dados também fica em um container
+# próprio e só é visível na rede interna do Docker.
+
+x-ambiente-banco: &ambiente-banco
+  BANCO_HOST: banco
+  BANCO_NOME: almoxapp
+  BANCO_USUARIO: almoxapp
+  BANCO_SENHA: almoxapp
+
+x-depende-banco: &depende-banco
+  banco:
+    condition: service_healthy
+
+services:
+  banco:
+    image: mysql:8.4
+    container_name: almoxapp-banco
+    environment:
+      MYSQL_ROOT_PASSWORD: almoxapp-root
+      MYSQL_DATABASE: almoxapp
+      MYSQL_USER: almoxapp
+      MYSQL_PASSWORD: almoxapp
+    volumes:
+      - ./banco:/docker-entrypoint-initdb.d:ro
+      - dados-banco:/var/lib/mysql
+    healthcheck:
+      # Pelo TCP, para não confundir com o servidor temporário da carga inicial.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ualmoxapp", "-palmoxapp"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  usuarios:
+    container_name: almoxapp-usuarios
+    build:
+      context: .
+      args:
+        SERVICO: usuarios
+    environment: *ambiente-banco
+    depends_on: *depende-banco
+    ports:
+      - "5001:5000"
+
+  obras:
+    container_name: almoxapp-obras
+    build:
+      context: .
+      args:
+        SERVICO: obras
+    environment: *ambiente-banco
+    depends_on: *depende-banco
+    ports:
+      - "5002:5000"
+
+  materiais:
+    container_name: almoxapp-materiais
+    build:
+      context: .
+      args:
+        SERVICO: materiais
+    environment: *ambiente-banco
+    depends_on: *depende-banco
+    ports:
+      - "5003:5000"
+
+  requisicoes:
+    container_name: almoxapp-requisicoes
+    build:
+      context: .
+      args:
+        SERVICO: requisicoes
+    environment: *ambiente-banco
+    depends_on: *depende-banco
+    ports:
+      - "5004:5000"
+
+  comentarios:
+    container_name: almoxapp-comentarios
+    build:
+      context: .
+      args:
+        SERVICO: comentarios
+    environment: *ambiente-banco
+    depends_on: *depende-banco
+    ports:
+      - "5005:5000"
+
+volumes:
+  dados-banco:

@@ -4,19 +4,16 @@ import 'package:intl/intl.dart';
 import '../estilo_status.dart';
 import '../gerenciador_estado.dart';
 
-/// Linha da lista de requisições. Recebe a requisição e a obra já localizada
-/// pela tela, e ao ser tocada abre os detalhes.
+/// Linha da lista de requisições. Ao ser tocada, abre os detalhes.
 class CardRequisicao extends StatelessWidget {
   final dynamic requisicao;
-  final dynamic obra;
 
-  const CardRequisicao(this.requisicao, this.obra, {super.key});
+  const CardRequisicao(this.requisicao, {super.key});
 
   @override
   Widget build(BuildContext context) {
     String status = requisicao['status'];
     DateTime data = DateTime.parse(requisicao['data']);
-    String nomeObra = obra == null ? 'Obra não identificada' : obra['nome'];
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -30,7 +27,7 @@ class CardRequisicao extends StatelessWidget {
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         subtitle: Text(
-          '$nomeObra\n'
+          '${requisicao['obra']['nome']}\n'
           '${requisicao['solicitante']['nome']}\n'
           '${DateFormat('dd/MM/yyyy HH:mm').format(data)}',
         ),
@@ -45,7 +42,7 @@ class CardRequisicao extends StatelessWidget {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            Text('${requisicao['itens'].length} item(ns)'),
+            Text('${requisicao['totalItens']} item(ns)'),
           ],
         ),
         onTap: () {
